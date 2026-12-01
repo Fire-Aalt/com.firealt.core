@@ -162,6 +162,8 @@ namespace FireAlt.Core.URP
     {
         private readonly Material _material;
         private readonly ProfilingSampler _tileSampler = new("Reconstruction Motion Blur Tiles");
+        // URP's profilingSampler getter returns null in release players, so the reconstruct pass keeps its own.
+        private readonly ProfilingSampler _reconstructSampler = new("Reconstruction Motion Blur");
 
         private sealed class PassData
         {
@@ -179,7 +181,7 @@ namespace FireAlt.Core.URP
         public BlurPass(Material material)
         {
             _material = material;
-            profilingSampler = new ProfilingSampler("Reconstruction Motion Blur");
+            profilingSampler = _reconstructSampler;
         }
 
         public BlurSettings Settings { get; set; }
@@ -213,7 +215,7 @@ namespace FireAlt.Core.URP
                 new BlurInputs { MotionVectors = resources.motionVectorColor });
             AddPass(renderGraph, MotionBlurShader.TILE_MAX_Y, _tileSampler, tiles, shape, new BlurInputs { Tiles = rows });
             AddPass(renderGraph, MotionBlurShader.NEIGHBOR_MAX, _tileSampler, neighbors, shape, new BlurInputs { Tiles = tiles });
-            AddPass(renderGraph, MotionBlurShader.RECONSTRUCT, profilingSampler, output, shape, new BlurInputs
+            AddPass(renderGraph, MotionBlurShader.RECONSTRUCT, _reconstructSampler, output, shape, new BlurInputs
             {
                 Source = resources.cameraColor,
                 MotionVectors = resources.motionVectorColor,
