@@ -9,16 +9,16 @@ using Random = Unity.Mathematics.Random;
 namespace FireAlt.Core.Tests
 {
     [DisableAutoCreation]
-    public partial class SpatialSphereMapTestSystem : SystemBase
+    public partial class SpatialCapsuleMapTestSystem : SystemBase
     {
-        public EntitySpatialSphereMap Map;
-        private EntitySpatialSphereMapBuilder _builder;
+        public EntitySpatialCapsuleMap Map;
+        private EntitySpatialCapsuleMapBuilder _builder;
 
         protected override void OnCreate()
         {
-            Map = new EntitySpatialSphereMap(SpatialSphereMapConfig.Default);
-            _builder = new EntitySpatialSphereMapBuilder(ref CheckedStateRef,
-                SystemAPI.QueryBuilder().WithAll<LocalTransform, SpatialSphereShape>().Build());
+            Map = new EntitySpatialCapsuleMap(SpatialCapsuleMapConfig.Default);
+            _builder = new EntitySpatialCapsuleMapBuilder(ref CheckedStateRef,
+                SystemAPI.QueryBuilder().WithAll<LocalTransform, SpatialCapsuleShape>().Build());
         }
 
         protected override void OnUpdate()
@@ -32,20 +32,19 @@ namespace FireAlt.Core.Tests
         }
     }
 
-    public struct SkipFirst : ISpatialSphereFilter
+    public struct SkipFirst : ISpatialCapsuleFilter
     {
         public bool Accept(int index) => index != 0;
     }
 
-    public class SpatialSphereMapTests
+    public class SpatialCapsuleMapTests
     {
         private const int QueriesPerCase = 150;
 
         private NativeList<float3> _positions;
         private NativeList<float> _radii;
         private NativeList<float> _halfHeights;
-        private bool _hasCapsules;
-        private SpatialSphereMap _map;
+        private SpatialCapsuleMap _map;
 
         [SetUp]
         public void SetUp()
@@ -53,7 +52,6 @@ namespace FireAlt.Core.Tests
             _positions = new NativeList<float3>(Allocator.Persistent);
             _radii = new NativeList<float>(Allocator.Persistent);
             _halfHeights = new NativeList<float>(Allocator.Persistent);
-            _hasCapsules = false;
         }
 
         [TearDown]
@@ -73,12 +71,12 @@ namespace FireAlt.Core.Tests
         [Test]
         public void EmptyMap_ReturnsNothing()
         {
-            Build(SpatialSphereMapConfig.Default);
+            Build(SpatialCapsuleMapConfig.Default);
             var map = _map.AsReadOnly();
 
             Assert.That(map.Count, Is.EqualTo(0));
-            Assert.That(Collect(map.SpheresInAabb(Box(-100f, 100f))), Is.Empty);
-            Assert.That(Collect(map.SpheresInSphere(0f, 100f)), Is.Empty);
+            Assert.That(Collect(map.CapsulesInAabb(Box(-100f, 100f))), Is.Empty);
+            Assert.That(Collect(map.CapsulesInSphere(0f, 100f)), Is.Empty);
             Assert.That(map.SphereCast(0f, 1f, new float3(1f, 0f, 0f), 10f, -1, out _), Is.False);
         }
 
@@ -86,12 +84,12 @@ namespace FireAlt.Core.Tests
         public void SingleSphere_IsFoundOnlyWhenTouched()
         {
             Add(new float3(5f, 1f, -3f), 0.5f);
-            Build(SpatialSphereMapConfig.Default);
+            Build(SpatialCapsuleMapConfig.Default);
             var map = _map.AsReadOnly();
 
-            Assert.That(Collect(map.SpheresInSphere(new float3(6.4f, 1f, -3f), 1f)), Is.EquivalentTo(new[] { 0 }));
-            Assert.That(Collect(map.SpheresInSphere(new float3(6.6f, 1f, -3f), 1f)), Is.Empty);
-            Assert.That(Collect(map.SpheresInSphere(new float3(5f, 2.6f, -3f), 1f)), Is.Empty);
+            Assert.That(Collect(map.CapsulesInSphere(new float3(6.4f, 1f, -3f), 1f)), Is.EquivalentTo(new[] { 0 }));
+            Assert.That(Collect(map.CapsulesInSphere(new float3(6.6f, 1f, -3f), 1f)), Is.Empty);
+            Assert.That(Collect(map.CapsulesInSphere(new float3(5f, 2.6f, -3f), 1f)), Is.Empty);
         }
 
         [TestCase(1)]
@@ -102,7 +100,7 @@ namespace FireAlt.Core.Tests
             var random = new Random((uint)seed);
             AddCrowd(ref random, 2000, 40f, 3f, 0.44f, 0.56f);
 
-            AssertMatchesBruteForce(SpatialSphereMapConfig.Default, (uint)seed);
+            AssertMatchesBruteForce(SpatialCapsuleMapConfig.Default, (uint)seed);
         }
 
         [TestCase(1, 16)]
@@ -116,7 +114,7 @@ namespace FireAlt.Core.Tests
             AddCrowd(ref random, 5, 40f, 3f, 4f, 5f);
             AddCrowd(ref random, 50, 40f, 3f, 0f, 0f);
 
-            var config = SpatialSphereMapConfig.Default;
+            var config = SpatialCapsuleMapConfig.Default;
             config.LooseThreshold = looseThreshold;
             AssertMatchesBruteForce(config, (uint)seed);
         }
@@ -132,7 +130,7 @@ namespace FireAlt.Core.Tests
                     math.exp2(random.NextFloat(-3f, 3f)));
             }
 
-            AssertMatchesBruteForce(SpatialSphereMapConfig.Default, (uint)seed);
+            AssertMatchesBruteForce(SpatialCapsuleMapConfig.Default, (uint)seed);
         }
 
         [Test]
@@ -142,7 +140,7 @@ namespace FireAlt.Core.Tests
             AddCrowd(ref random, 1500, 40f, 3f, 0.44f, 0.56f);
             AddCrowd(ref random, 40, 40f, 3f, 2f, 2.5f);
 
-            var config = SpatialSphereMapConfig.Default;
+            var config = SpatialCapsuleMapConfig.Default;
             config.MaxLevels = 1;
             config.LooseThreshold = 0;
             AssertMatchesBruteForce(config, 7);
@@ -158,7 +156,7 @@ namespace FireAlt.Core.Tests
             var random = new Random(11);
             AddCrowd(ref random, 3000, 50f, 0f, 0f, 0f);
 
-            var config = SpatialSphereMapConfig.Default;
+            var config = SpatialCapsuleMapConfig.Default;
             config.MinCellSize = 1.5f;
             AssertMatchesBruteForce(config, 11);
         }
@@ -171,9 +169,9 @@ namespace FireAlt.Core.Tests
                 Add(new float3(3f, 0f, 3f), 0.5f);
             }
 
-            Build(SpatialSphereMapConfig.Default);
+            Build(SpatialCapsuleMapConfig.Default);
 
-            Assert.That(Collect(_map.AsReadOnly().SpheresInSphere(new float3(3.2f, 0f, 3f), 0.1f)).Count, Is.EqualTo(500));
+            Assert.That(Collect(_map.AsReadOnly().CapsulesInSphere(new float3(3.2f, 0f, 3f), 0.1f)).Count, Is.EqualTo(500));
         }
 
         [Test]
@@ -188,13 +186,13 @@ namespace FireAlt.Core.Tests
                 _positions[i] += new float3(50000f, 0f, -30000f);
             }
 
-            Build(SpatialSphereMapConfig.Default);
+            Build(SpatialCapsuleMapConfig.Default);
             var map = _map.AsReadOnly();
 
             for (var i = 0; i < _positions.Length; i += 37)
             {
                 var center = _positions[i];
-                Assert.That(Collect(map.SpheresInSphere(center, 0.5f)), Is.EquivalentTo(BruteSphere(center, 0.5f)));
+                Assert.That(Collect(map.CapsulesInSphere(center, 0.5f)), Is.EquivalentTo(BruteSphere(center, 0.5f)));
             }
         }
 
@@ -205,7 +203,7 @@ namespace FireAlt.Core.Tests
             AddCrowd(ref random, 400, 10f, 0f, 0.4f, 0.5f);
             Add(new float3(10f, 0f, 0f), 6f);
             Add(new float3(-10f, 0f, 10f), 0.5f);
-            Build(SpatialSphereMapConfig.Default);
+            Build(SpatialCapsuleMapConfig.Default);
             var map = _map.AsReadOnly();
 
             foreach (var center in new[]
@@ -214,7 +212,7 @@ namespace FireAlt.Core.Tests
                          new float3(-10f, 0f, 10.9f),
                      })
             {
-                Assert.That(Collect(map.SpheresInSphere(center, 0.3f)), Is.EquivalentTo(BruteSphere(center, 0.3f)));
+                Assert.That(Collect(map.CapsulesInSphere(center, 0.3f)), Is.EquivalentTo(BruteSphere(center, 0.3f)));
             }
         }
 
@@ -223,7 +221,7 @@ namespace FireAlt.Core.Tests
         {
             var random = new Random(9);
             AddCrowd(ref random, 1000, 30f, 0f, 0.44f, 0.56f);
-            Build(SpatialSphereMapConfig.Default);
+            Build(SpatialCapsuleMapConfig.Default);
             var map = _map.AsReadOnly();
             Assert.That(map.LevelCount, Is.EqualTo(1));
             Assert.That(map.LooseCount, Is.EqualTo(0));
@@ -256,12 +254,12 @@ namespace FireAlt.Core.Tests
                     math.exp2(random.NextFloat(-2f, 2f)));
             }
 
-            AssertMatchesBruteForce(SpatialSphereMapConfig.Default, 13);
+            AssertMatchesBruteForce(SpatialCapsuleMapConfig.Default, 13);
             Assert.That(_map.AsReadOnly().LevelCount, Is.EqualTo(1));
             Assert.That(_map.AsReadOnly().LooseCount, Is.EqualTo(0));
             _map.Dispose();
 
-            var separate = SpatialSphereMapConfig.Default;
+            var separate = SpatialCapsuleMapConfig.Default;
             separate.MergeOccupancy = 0f;
             AssertMatchesBruteForce(separate, 13);
             Assert.That(_map.AsReadOnly().LevelCount, Is.GreaterThanOrEqualTo(4));
@@ -273,12 +271,12 @@ namespace FireAlt.Core.Tests
             var random = new Random(17);
             AddCrowd(ref random, 1000, 30f, 0f, 0.44f, 0.56f);
             Add(new float3(1f, 0f, 1f), 0.001f);
-            Build(SpatialSphereMapConfig.Default);
+            Build(SpatialCapsuleMapConfig.Default);
             var map = _map.AsReadOnly();
 
             Assert.That(map.LevelCount, Is.EqualTo(1));
             Assert.That(map.LooseCount, Is.EqualTo(0));
-            Assert.That(Collect(map.SpheresInSphere(new float3(1f, 0f, 1f), 0.01f)), Does.Contain(1000));
+            Assert.That(Collect(map.CapsulesInSphere(new float3(1f, 0f, 1f), 0.01f)), Does.Contain(1000));
         }
 
         [Test]
@@ -286,7 +284,7 @@ namespace FireAlt.Core.Tests
         {
             Add(new float3(2f, 0f, 0f), 0.5f);
             Add(new float3(4f, 0f, 0f), 0.5f);
-            Build(SpatialSphereMapConfig.Default);
+            Build(SpatialCapsuleMapConfig.Default);
             var map = _map.AsReadOnly();
             var direction = new float3(1f, 0f, 0f);
 
@@ -303,8 +301,8 @@ namespace FireAlt.Core.Tests
         [Test]
         public void EntityBuilder_GathersEveryEntityOfTheQuery()
         {
-            using var world = new World("SpatialSphereMapTests");
-            var system = world.CreateSystemManaged<SpatialSphereMapTestSystem>();
+            using var world = new World("SpatialCapsuleMapTests");
+            var system = world.CreateSystemManaged<SpatialCapsuleMapTestSystem>();
             var manager = world.EntityManager;
             var random = new Random(21);
             var expected = new Dictionary<Entity, float4>();
@@ -312,12 +310,12 @@ namespace FireAlt.Core.Tests
             for (var i = 0; i < 700; i++)
             {
                 var entity = i % 3 == 0
-                    ? manager.CreateEntity(typeof(LocalTransform), typeof(SpatialSphereShape), typeof(LocalToWorld))
-                    : manager.CreateEntity(typeof(LocalTransform), typeof(SpatialSphereShape));
+                    ? manager.CreateEntity(typeof(LocalTransform), typeof(SpatialCapsuleShape), typeof(LocalToWorld))
+                    : manager.CreateEntity(typeof(LocalTransform), typeof(SpatialCapsuleShape));
                 var transform = LocalTransform.FromPositionRotationScale(
                     random.NextFloat3(new float3(-30f, 0f, -30f), new float3(30f, 3f, 30f)),
                     random.NextQuaternionRotation(), random.NextFloat(0.5f, 2f));
-                var shape = new SpatialSphereShape
+                var shape = new SpatialCapsuleShape
                 {
                     Center = i % 5 == 0 ? random.NextFloat3(-0.5f, 0.5f) : float3.zero,
                     Radius = random.NextFloat(0.3f, 0.6f),
@@ -379,7 +377,7 @@ namespace FireAlt.Core.Tests
         {
             var random = new Random(4);
             AddCrowd(ref random, 800, 20f, 0f, 0.4f, 0.6f);
-            Build(SpatialSphereMapConfig.Default);
+            Build(SpatialCapsuleMapConfig.Default);
             Assert.That(_map.AsReadOnly().Count, Is.EqualTo(800));
 
             _positions.Clear();
@@ -390,8 +388,8 @@ namespace FireAlt.Core.Tests
             var map = _map.AsReadOnly();
 
             Assert.That(map.Count, Is.EqualTo(1));
-            Assert.That(Collect(map.SpheresInAabb(Box(-50f, 50f))), Is.Empty);
-            Assert.That(Collect(map.SpheresInSphere(new float3(100f, 0f, 100f), 0.1f)), Is.EquivalentTo(new[] { 0 }));
+            Assert.That(Collect(map.CapsulesInAabb(Box(-50f, 50f))), Is.Empty);
+            Assert.That(Collect(map.CapsulesInSphere(new float3(100f, 0f, 100f), 0.1f)), Is.EquivalentTo(new[] { 0 }));
         }
 
         [TestCase(1)]
@@ -402,7 +400,7 @@ namespace FireAlt.Core.Tests
             AddCrowd(ref random, 1500, 40f, 2f, 0.44f, 0.56f);
             AddCrowd(ref random, 60, 40f, 2f, 1f, 1.2f);
             AddCrowd(ref random, 4, 40f, 2f, 3f, 4f);
-            Build(SpatialSphereMapConfig.Default);
+            Build(SpatialCapsuleMapConfig.Default);
             var map = _map.AsReadOnly();
 
             var hits = 0;
@@ -437,14 +435,14 @@ namespace FireAlt.Core.Tests
         public void Capsule_IsFoundAlongItsHeight()
         {
             Add(new float3(0f, 2f, 0f), 0.5f, 1.5f);
-            Build(SpatialSphereMapConfig.Default);
+            Build(SpatialCapsuleMapConfig.Default);
             var map = _map.AsReadOnly();
 
-            Assert.That(Collect(map.SpheresInSphere(new float3(0f, 3.2f, 0.9f), 0.5f)), Is.EquivalentTo(new[] { 0 }));
-            Assert.That(Collect(map.SpheresInSphere(new float3(0f, 4.3f, 0f), 0.2f)), Is.Empty);
-            Assert.That(Collect(map.SpheresInAabb(Box(new float3(-1f, 3.9f, -1f), new float3(1f, 5f, 1f)))),
+            Assert.That(Collect(map.CapsulesInSphere(new float3(0f, 3.2f, 0.9f), 0.5f)), Is.EquivalentTo(new[] { 0 }));
+            Assert.That(Collect(map.CapsulesInSphere(new float3(0f, 4.3f, 0f), 0.2f)), Is.Empty);
+            Assert.That(Collect(map.CapsulesInAabb(Box(new float3(-1f, 3.9f, -1f), new float3(1f, 5f, 1f)))),
                 Is.EquivalentTo(new[] { 0 }));
-            Assert.That(Collect(map.SpheresInAabb(Box(new float3(-1f, 4.1f, -1f), new float3(1f, 5f, 1f)))), Is.Empty);
+            Assert.That(Collect(map.CapsulesInAabb(Box(new float3(-1f, 4.1f, -1f), new float3(1f, 5f, 1f)))), Is.Empty);
 
             Assert.That(map.SphereCast(new float3(0f, 6f, 0f), 0.3f, new float3(0f, -1f, 0f), 10f, out var down),
                 Is.True);
@@ -473,7 +471,22 @@ namespace FireAlt.Core.Tests
             AddCrowd(ref random, 60, 40f, 3f, 1f, 1.2f, 1f, 3f);
             AddCrowd(ref random, 5, 40f, 3f, 1.5f, 2f, 3f, 5f);
 
-            var config = SpatialSphereMapConfig.Default;
+            var config = SpatialCapsuleMapConfig.Default;
+            config.LooseThreshold = looseThreshold;
+            AssertMatchesBruteForce(config, (uint)seed);
+        }
+
+        [TestCase(1, 16)]
+        [TestCase(2, 0)]
+        [TestCase(3, 16)]
+        public void AllCapsules_MatchBruteForce(int seed, int looseThreshold)
+        {
+            var random = new Random((uint)seed);
+            AddCrowd(ref random, 1500, 40f, 3f, 0.44f, 0.56f, 0.2f, 1.1f);
+            AddCrowd(ref random, 200, 40f, 3f, 1f, 1.2f, 0.4f, 2.4f);
+            AddCrowd(ref random, 5, 40f, 3f, 4f, 5f, 2f, 8f);
+
+            var config = SpatialCapsuleMapConfig.Default;
             config.LooseThreshold = looseThreshold;
             AssertMatchesBruteForce(config, (uint)seed);
         }
@@ -486,7 +499,7 @@ namespace FireAlt.Core.Tests
             AddCrowd(ref random, 1200, 30f, 2f, 0.44f, 0.56f);
             AddCrowd(ref random, 300, 30f, 2f, 0.44f, 0.56f, 0.2f, 1.5f);
             AddCrowd(ref random, 8, 30f, 2f, 1.5f, 2f, 3f, 5f);
-            Build(SpatialSphereMapConfig.Default);
+            Build(SpatialCapsuleMapConfig.Default);
             var map = _map.AsReadOnly();
 
             var hits = 0;
@@ -521,7 +534,7 @@ namespace FireAlt.Core.Tests
             Assert.That(capsuleHits, Is.GreaterThan(30));
         }
 
-        private void AssertMatchesBruteForce(SpatialSphereMapConfig config, uint seed)
+        private void AssertMatchesBruteForce(SpatialCapsuleMapConfig config, uint seed)
         {
             Build(config);
             var map = _map.AsReadOnly();
@@ -542,23 +555,28 @@ namespace FireAlt.Core.Tests
             {
                 var center = random.NextFloat3(boundsMin - margin, boundsMax + margin);
                 var radius = i % 10 == 0 ? random.NextFloat(5f, 20f) : random.NextFloat(0f, 2f);
-                var sphere = Collect(map.SpheresInSphere(center, radius));
+                var sphere = Collect(map.CapsulesInSphere(center, radius));
                 Assert.That(sphere, Is.EquivalentTo(BruteSphere(center, radius)));
                 total += sphere.Count;
 
                 var halfSize = random.NextFloat3(0f, i % 10 == 0 ? 15f : 2f);
-                var box = Collect(map.SpheresInAabb(Box(center - halfSize, center + halfSize)));
+                var box = Collect(map.CapsulesInAabb(Box(center - halfSize, center + halfSize)));
                 Assert.That(box, Is.EquivalentTo(BruteAabb(center - halfSize, center + halfSize)));
                 total += box.Count;
 
-                var rotation = random.NextQuaternionRotation();
-                var oriented = new List<int>();
-                foreach (var hit in map.SpheresInBox(center, rotation, halfSize))
+                foreach (var rotation in new[]
+                         {
+                             random.NextQuaternionRotation(), quaternion.RotateY(random.NextFloat(0f, 2f * math.PI)),
+                         })
                 {
-                    oriented.Add(hit.Index);
-                }
+                    var oriented = new List<int>();
+                    foreach (var hit in map.CapsulesInBox(center, rotation, halfSize))
+                    {
+                        oriented.Add(hit.Index);
+                    }
 
-                Assert.That(oriented, Is.EquivalentTo(BruteBox(center, rotation, halfSize)));
+                    Assert.That(oriented, Is.EquivalentTo(BruteBox(center, rotation, halfSize)));
+                }
             }
 
             Assert.That(total, Is.GreaterThan(0));
@@ -574,7 +592,6 @@ namespace FireAlt.Core.Tests
             _positions.Add(position);
             _radii.Add(radius);
             _halfHeights.Add(halfHeight);
-            _hasCapsules |= halfHeight > 0f;
         }
 
         private void AddCrowd(ref Random random, int count, float halfSize, float height, float minRadius,
@@ -587,21 +604,18 @@ namespace FireAlt.Core.Tests
             }
         }
 
-        private void Build(SpatialSphereMapConfig config)
+        private void Build(SpatialCapsuleMapConfig config)
         {
-            _map = new SpatialSphereMap(config);
+            _map = new SpatialCapsuleMap(config);
             Rebuild();
         }
 
         private void Rebuild()
         {
-            var built = _hasCapsules
-                ? _map.Build(_positions, _radii, _halfHeights, default)
-                : _map.Build(_positions, _radii, default);
-            built.Complete();
+            _map.Build(_positions, _radii, _halfHeights, default).Complete();
         }
 
-        private static List<int> Collect(SpatialSphereMapEnumerators.AabbEnumerator entries)
+        private static List<int> Collect(SpatialCapsuleMapEnumerators.AabbEnumerator entries)
         {
             var indices = new List<int>();
             foreach (var entry in entries)
@@ -612,7 +626,7 @@ namespace FireAlt.Core.Tests
             return indices;
         }
 
-        private static List<int> Collect(SpatialSphereMapEnumerators.SphereEnumerator entries)
+        private static List<int> Collect(SpatialCapsuleMapEnumerators.SphereEnumerator entries)
         {
             var indices = new List<int>();
             foreach (var entry in entries)

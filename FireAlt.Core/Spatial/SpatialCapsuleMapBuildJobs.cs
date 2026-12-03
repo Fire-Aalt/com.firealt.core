@@ -5,20 +5,20 @@ using Unity.Mathematics;
 
 namespace FireAlt.Core
 {
-    internal struct SpatialSphereMapChunkBounds
+    internal struct SpatialCapsuleMapChunkBounds
     {
         public float MinRadius;
         public float2 BoundsMin;
         public float2 BoundsMax;
     }
 
-    internal unsafe struct SpatialSphereMapChunkBins
+    internal unsafe struct SpatialCapsuleMapChunkBins
     {
-        public fixed int Counts[SpatialSphereMap.MaxLevelCount];
-        public fixed float MaxRadius[SpatialSphereMap.MaxLevelCount];
+        public fixed int Counts[SpatialCapsuleMap.MaxLevelCount];
+        public fixed float MaxRadius[SpatialCapsuleMap.MaxLevelCount];
     }
 
-    internal static class SpatialSphereMapChunks
+    internal static class SpatialCapsuleMapChunks
     {
         private const int MIN_CHUNK_SIZE = 4096;
 
@@ -44,12 +44,11 @@ namespace FireAlt.Core
     }
 
     [BurstCompile]
-    internal struct SpatialSphereMapPrepareJob : IJob
+    internal struct SpatialCapsuleMapPrepareJob : IJob
     {
         [ReadOnly] public NativeArray<float3> Positions;
         public NativeList<uint> Keys;
-        public NativeList<float4> Spheres;
-        public NativeList<float> HalfHeights;
+        public NativeList<SpatialCapsuleMapSlot> Slots;
         public NativeList<int> Indices;
         public NativeList<byte> Bins;
         public NativeList<int> Buckets;
@@ -59,8 +58,7 @@ namespace FireAlt.Core
         {
             var count = Positions.Length;
             Keys.ResizeUninitialized(count);
-            Spheres.ResizeUninitialized(count);
-            HalfHeights.ResizeUninitialized(count);
+            Slots.ResizeUninitialized(count);
             Indices.ResizeUninitialized(count);
             Bins.ResizeUninitialized(count);
             Buckets.ResizeUninitialized(count);
@@ -69,17 +67,17 @@ namespace FireAlt.Core
     }
 
     [BurstCompile]
-    internal struct SpatialSphereMapBoundsJob : IJobFor
+    internal struct SpatialCapsuleMapBoundsJob : IJobFor
     {
         [ReadOnly] public NativeArray<float3> Positions;
         [ReadOnly] public NativeArray<float> Radii;
-        [NativeDisableParallelForRestriction] public NativeArray<SpatialSphereMapChunkBounds> ChunkBounds;
+        [NativeDisableParallelForRestriction] public NativeArray<SpatialCapsuleMapChunkBounds> ChunkBounds;
         public int Chunks;
 
         public void Execute(int index)
         {
-            SpatialSphereMapChunks.Range(index, Chunks, Positions.Length, out var start, out var end);
-            var stats = new SpatialSphereMapChunkBounds
+            SpatialCapsuleMapChunks.Range(index, Chunks, Positions.Length, out var start, out var end);
+            var stats = new SpatialCapsuleMapChunkBounds
             {
                 MinRadius = float.MaxValue,
                 BoundsMin = float.MaxValue,
@@ -98,23 +96,23 @@ namespace FireAlt.Core
     }
 
     [BurstCompile]
-    internal unsafe struct SpatialSphereMapBinJob : IJobFor
+    internal unsafe struct SpatialCapsuleMapBinJob : IJobFor
     {
         public const float MIN_BASE_RADIUS = 1e-6f;
 
         [ReadOnly] public NativeArray<float> Radii;
-        [ReadOnly] public NativeArray<SpatialSphereMapChunkBounds> ChunkBounds;
+        [ReadOnly] public NativeArray<SpatialCapsuleMapChunkBounds> ChunkBounds;
         [NativeDisableParallelForRestriction] public NativeArray<byte> Bins;
-        [NativeDisableParallelForRestriction] public NativeArray<SpatialSphereMapChunkBins> ChunkBins;
+        [NativeDisableParallelForRestriction] public NativeArray<SpatialCapsuleMapChunkBins> ChunkBins;
         public int Chunks;
         public int MaxLevels;
 
         public void Execute(int index)
         {
             var count = Radii.Length;
-            SpatialSphereMapChunks.Range(index, Chunks, count, out var start, out var end);
-            var inverseBase = InverseBaseRadius(ChunkBounds, SpatialSphereMapChunks.Count(Chunks, count));
-            var stats = default(SpatialSphereMapChunkBins);
+            SpatialCapsuleMapChunks.Range(index, Chunks, count, out var start, out var end);
+            var inverseBase = InverseBaseRadius(ChunkBounds, SpatialCapsuleMapChunks.Count(Chunks, count));
+            var stats = default(SpatialCapsuleMapChunkBins);
             for (var i = start; i < end; i++)
             {
                 // Bin = exponent of radius / smallest radius, so one bin spans a factor of two.
@@ -129,7 +127,7 @@ namespace FireAlt.Core
             ChunkBins[index] = stats;
         }
 
-        public static float InverseBaseRadius(NativeArray<SpatialSphereMapChunkBounds> chunkBounds, int chunks)
+        public static float InverseBaseRadius(NativeArray<SpatialCapsuleMapChunkBounds> chunkBounds, int chunks)
         {
             var minRadius = float.MaxValue;
             for (var i = 0; i < chunks; i++)
@@ -142,16 +140,16 @@ namespace FireAlt.Core
     }
 
     [BurstCompile]
-    internal unsafe struct SpatialSphereMapLevelsJob : IJob
+    internal unsafe struct SpatialCapsuleMapLevelsJob : IJob
     {
         [ReadOnly] public NativeArray<float3> Positions;
-        [ReadOnly] public NativeArray<SpatialSphereMapChunkBounds> ChunkBounds;
-        [ReadOnly] public NativeArray<SpatialSphereMapChunkBins> ChunkBins;
+        [ReadOnly] public NativeArray<SpatialCapsuleMapChunkBounds> ChunkBounds;
+        [ReadOnly] public NativeArray<SpatialCapsuleMapChunkBins> ChunkBins;
         public NativeList<int> Starts;
-        public NativeList<SpatialSphereMapLevel> Levels;
+        public NativeList<SpatialCapsuleMapLevel> Levels;
         public NativeArray<int> BinLevels;
-        public NativeReference<SpatialSphereMapHeader> Header;
-        public SpatialSphereMapConfig Config;
+        public NativeReference<SpatialCapsuleMapHeader> Header;
+        public SpatialCapsuleMapConfig Config;
         public int Chunks;
 
         public void Execute()
@@ -167,17 +165,17 @@ namespace FireAlt.Core
                 return;
             }
 
-            var chunks = SpatialSphereMapChunks.Count(Chunks, count);
+            var chunks = SpatialCapsuleMapChunks.Count(Chunks, count);
             var boundsMin = new float2(float.MaxValue);
             var boundsMax = new float2(float.MinValue);
-            var binCounts = new NativeArray<int>(SpatialSphereMap.MaxLevelCount, Allocator.Temp);
-            var binMaxRadius = new NativeArray<float>(SpatialSphereMap.MaxLevelCount, Allocator.Temp);
+            var binCounts = new NativeArray<int>(SpatialCapsuleMap.MaxLevelCount, Allocator.Temp);
+            var binMaxRadius = new NativeArray<float>(SpatialCapsuleMap.MaxLevelCount, Allocator.Temp);
             for (var i = 0; i < chunks; i++)
             {
                 boundsMin = math.min(boundsMin, ChunkBounds[i].BoundsMin);
                 boundsMax = math.max(boundsMax, ChunkBounds[i].BoundsMax);
                 var bins = ChunkBins[i];
-                for (var bin = 0; bin < SpatialSphereMap.MaxLevelCount; bin++)
+                for (var bin = 0; bin < SpatialCapsuleMap.MaxLevelCount; bin++)
                 {
                     binCounts[bin] += bins.Counts[bin];
                     binMaxRadius[bin] = math.max(binMaxRadius[bin], bins.MaxRadius[bin]);
@@ -185,14 +183,14 @@ namespace FireAlt.Core
             }
 
             var extent = boundsMax - boundsMin;
-            var minCellForExtent = math.max(math.cmax(extent) / (SpatialSphereMap.CellLimit - 1),
-                SpatialSphereMapBinJob.MIN_BASE_RADIUS);
+            var minCellForExtent = math.max(math.cmax(extent) / (SpatialCapsuleMap.CellLimit - 1),
+                SpatialCapsuleMapBinJob.MIN_BASE_RADIUS);
 
             // Coarsest bin first: a finer bin either joins the level above it, stays loose, or opens its own level.
-            var binOwners = new NativeArray<int>(SpatialSphereMap.MaxLevelCount, Allocator.Temp);
-            var ownerCounts = new NativeArray<int>(SpatialSphereMap.MaxLevelCount, Allocator.Temp);
+            var binOwners = new NativeArray<int>(SpatialCapsuleMap.MaxLevelCount, Allocator.Temp);
+            var ownerCounts = new NativeArray<int>(SpatialCapsuleMap.MaxLevelCount, Allocator.Temp);
             var owner = -1;
-            for (var bin = SpatialSphereMap.MaxLevelCount - 1; bin >= 0; bin--)
+            for (var bin = SpatialCapsuleMap.MaxLevelCount - 1; bin >= 0; bin--)
             {
                 binOwners[bin] = -1;
                 if (binCounts[bin] == 0)
@@ -225,7 +223,7 @@ namespace FireAlt.Core
             }
 
             var gridCount = 0;
-            for (var bin = 0; bin < SpatialSphereMap.MaxLevelCount; bin++)
+            for (var bin = 0; bin < SpatialCapsuleMap.MaxLevelCount; bin++)
             {
                 if (binOwners[bin] != bin)
                 {
@@ -235,18 +233,18 @@ namespace FireAlt.Core
                 var cellSize = CellSize(binMaxRadius[bin], minCellForExtent);
                 var inverseCellSize = 1f / cellSize;
                 BinLevels[bin] = Levels.Length;
-                Levels.Add(new SpatialSphereMapLevel
+                Levels.Add(new SpatialCapsuleMapLevel
                 {
                     CellSize = cellSize,
                     InvCellSize = inverseCellSize,
                     MaxRadius = binMaxRadius[bin],
-                    MaxCell = math.min((int2)math.floor(extent * inverseCellSize), SpatialSphereMap.CellLimit),
+                    MaxCell = math.min((int2)math.floor(extent * inverseCellSize), SpatialCapsuleMap.CellLimit),
                     Count = ownerCounts[bin],
                 });
                 gridCount += ownerCounts[bin];
             }
 
-            for (var bin = 0; bin < SpatialSphereMap.MaxLevelCount; bin++)
+            for (var bin = 0; bin < SpatialCapsuleMap.MaxLevelCount; bin++)
             {
                 if (binOwners[bin] != bin)
                 {
@@ -256,7 +254,7 @@ namespace FireAlt.Core
 
             var bucketCount = math.ceilpow2(math.max(gridCount, 1));
             Starts.ResizeUninitialized(bucketCount + 1);
-            Header.Value = new SpatialSphereMapHeader
+            Header.Value = new SpatialCapsuleMapHeader
             {
                 Origin = boundsMin,
                 BucketMask = bucketCount - 1,
@@ -272,20 +270,20 @@ namespace FireAlt.Core
     }
 
     [BurstCompile]
-    internal struct SpatialSphereMapKeyJob : IJobFor
+    internal struct SpatialCapsuleMapKeyJob : IJobFor
     {
         [ReadOnly] public NativeArray<float3> Positions;
         [ReadOnly] public NativeArray<byte> Bins;
-        [ReadOnly] public NativeArray<SpatialSphereMapLevel> Levels;
+        [ReadOnly] public NativeArray<SpatialCapsuleMapLevel> Levels;
         [ReadOnly] public NativeArray<int> BinLevels;
-        [ReadOnly] public NativeReference<SpatialSphereMapHeader> Header;
+        [ReadOnly] public NativeReference<SpatialCapsuleMapHeader> Header;
         [NativeDisableParallelForRestriction] public NativeArray<int> Buckets;
         [NativeDisableParallelForRestriction] public NativeArray<uint> UnsortedKeys;
         public int Chunks;
 
         public void Execute(int index)
         {
-            SpatialSphereMapChunks.Range(index, Chunks, Positions.Length, out var start, out var end);
+            SpatialCapsuleMapChunks.Range(index, Chunks, Positions.Length, out var start, out var end);
             var header = Header.Value;
             for (var i = start; i < end; i++)
             {
@@ -299,27 +297,25 @@ namespace FireAlt.Core
                 var level = Levels[levelIndex];
                 var cell = (int2)math.floor((Positions[i].xz - header.Origin) * level.InvCellSize);
                 cell = math.clamp(cell, 0, level.MaxCell);
-                Buckets[i] = SpatialSphereMap.Bucket(levelIndex, cell, header.BucketMask);
-                UnsortedKeys[i] = SpatialSphereMap.Key(levelIndex, cell);
+                Buckets[i] = SpatialCapsuleMap.Bucket(levelIndex, cell, header.BucketMask);
+                UnsortedKeys[i] = SpatialCapsuleMap.Key(levelIndex, cell);
             }
         }
     }
 
-    /// <summary> Counting sort by bucket, so the spheres of one cell end up next to each other. </summary>
+    /// <summary> Counting sort by bucket, so the capsules of one cell end up next to each other. </summary>
     [BurstCompile]
-    internal struct SpatialSphereMapPlaceJob : IJob
+    internal struct SpatialCapsuleMapPlaceJob : IJob
     {
         [ReadOnly] public NativeArray<float3> Positions;
         [ReadOnly] public NativeArray<float> Radii;
-        [ReadOnly] public NativeArray<float> InputHalfHeights;
+        [ReadOnly] public NativeArray<float> HalfHeights;
         [ReadOnly] public NativeArray<int> Buckets;
         [ReadOnly] public NativeArray<uint> UnsortedKeys;
-        public NativeArray<SpatialSphereMapLevel> Levels;
-        public NativeReference<SpatialSphereMapHeader> Header;
+        [ReadOnly] public NativeReference<SpatialCapsuleMapHeader> Header;
         public NativeArray<int> Starts;
         public NativeArray<uint> Keys;
-        public NativeArray<float4> Spheres;
-        public NativeArray<float> HalfHeights;
+        public NativeArray<SpatialCapsuleMapSlot> Slots;
         public NativeArray<int> Indices;
 
         public void Execute()
@@ -352,40 +348,30 @@ namespace FireAlt.Core
 
             var cursors = new NativeArray<int>(bucketCount, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
             NativeArray<int>.Copy(Starts, cursors, bucketCount);
-            var header = Header.Value;
-            var looseCursor = header.GridCount;
-            var capsules = InputHalfHeights.Length != 0;
+            var looseCursor = Header.Value.GridCount;
             for (var i = 0; i < count; i++)
             {
                 var bucket = Buckets[i];
-                var halfHeight = capsules ? math.max(InputHalfHeights[i], 0f) : 0f;
                 int slot;
                 if (bucket < 0)
                 {
                     slot = looseCursor++;
                     Keys[slot] = 0;
-                    header.LooseMaxHalfHeight = math.max(header.LooseMaxHalfHeight, halfHeight);
                 }
                 else
                 {
                     slot = cursors[bucket]++;
-                    var key = UnsortedKeys[i];
-                    Keys[slot] = key;
-                    if (halfHeight > 0f)
-                    {
-                        var levelIndex = (int)(key >> (SpatialSphereMap.CellBits * 2));
-                        var level = Levels[levelIndex];
-                        level.MaxHalfHeight = math.max(level.MaxHalfHeight, halfHeight);
-                        Levels[levelIndex] = level;
-                    }
+                    Keys[slot] = UnsortedKeys[i];
                 }
 
-                Spheres[slot] = new float4(Positions[i], math.max(Radii[i], 0f));
-                HalfHeights[slot] = halfHeight;
+                Slots[slot] = new SpatialCapsuleMapSlot
+                {
+                    Center = Positions[i],
+                    Radius = math.max(Radii[i], 0f),
+                    HalfHeight = math.max(HalfHeights[i], 0f),
+                };
                 Indices[slot] = i;
             }
-
-            Header.Value = header;
         }
     }
 }

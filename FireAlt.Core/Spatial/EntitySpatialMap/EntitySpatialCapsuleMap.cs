@@ -9,31 +9,31 @@ using Unity.Transforms;
 
 namespace FireAlt.Core
 {
-    /// <summary> Sphere an entity occupies in a <see cref="EntitySpatialSphereMap" />, in its local space. </summary>
-    public struct SpatialSphereShape : IComponentData
+    /// <summary> Upright capsule an entity occupies in a <see cref="EntitySpatialCapsuleMap" />, in its local space. </summary>
+    public struct SpatialCapsuleShape : IComponentData
     {
         public float3 Center;
         public float Radius;
 
         /// <summary>
-        /// Sweeps the sphere this far up and down the world Y axis into an upright capsule, whatever the entity's
-        /// rotation. Scaled like the radius. 0 for a sphere.
+        /// How far the capsule reaches up and down the world Y axis from its center, whatever the entity's rotation.
+        /// Scaled like the radius. 0 for a sphere.
         /// </summary>
         public float HalfHeight;
     }
 
-    /// <summary> A <see cref="SpatialSphereMap" /> plus the entities, centers, radii and half-heights it was built from. </summary>
-    public struct EntitySpatialSphereMap : IDisposable
+    /// <summary> A <see cref="SpatialCapsuleMap" /> plus the entities, centers, radii and half-heights it was built from. </summary>
+    public struct EntitySpatialCapsuleMap : IDisposable
     {
-        public SpatialSphereMap Spatial;
+        public SpatialCapsuleMap Spatial;
         public NativeList<float3> Positions;
         public NativeList<float> Radii;
         public NativeList<float> HalfHeights;
         public NativeList<Entity> Entities;
 
-        public EntitySpatialSphereMap(SpatialSphereMapConfig config, Allocator allocator = Allocator.Persistent)
+        public EntitySpatialCapsuleMap(SpatialCapsuleMapConfig config, Allocator allocator = Allocator.Persistent)
         {
-            Spatial = new SpatialSphereMap(config, allocator);
+            Spatial = new SpatialCapsuleMap(config, allocator);
             Positions = new NativeList<float3>(64, allocator);
             Radii = new NativeList<float>(64, allocator);
             HalfHeights = new NativeList<float>(64, allocator);
@@ -62,7 +62,7 @@ namespace FireAlt.Core
 
         public struct ReadOnly
         {
-            public SpatialSphereMap.ReadOnly Spatial;
+            public SpatialCapsuleMap.ReadOnly Spatial;
             [ReadOnly] public NativeList<Entity> Entities;
 
             public int Count => Spatial.Count;
@@ -70,26 +70,26 @@ namespace FireAlt.Core
     }
 
     /// <summary>
-    /// Fills an <see cref="EntitySpatialSphereMap" /> from every entity of a query that has
-    /// <see cref="LocalTransform" /> and <see cref="SpatialSphereShape" />. Indices follow the query order, so data
+    /// Fills an <see cref="EntitySpatialCapsuleMap" /> from every entity of a query that has
+    /// <see cref="LocalTransform" /> and <see cref="SpatialCapsuleShape" />. Indices follow the query order, so data
     /// gathered with EntityIndexInQuery over the same query lines up with the map.
     /// </summary>
-    public struct EntitySpatialSphereMapBuilder
+    public struct EntitySpatialCapsuleMapBuilder
     {
         private EntityQuery _query;
         private ComponentTypeHandle<LocalTransform> _transformHandle;
-        private ComponentTypeHandle<SpatialSphereShape> _shapeHandle;
+        private ComponentTypeHandle<SpatialCapsuleShape> _shapeHandle;
         private EntityTypeHandle _entityHandle;
 
-        public EntitySpatialSphereMapBuilder(ref SystemState state, EntityQuery query)
+        public EntitySpatialCapsuleMapBuilder(ref SystemState state, EntityQuery query)
         {
             _query = query;
             _transformHandle = state.GetComponentTypeHandle<LocalTransform>(true);
-            _shapeHandle = state.GetComponentTypeHandle<SpatialSphereShape>(true);
+            _shapeHandle = state.GetComponentTypeHandle<SpatialCapsuleShape>(true);
             _entityHandle = state.GetEntityTypeHandle();
         }
 
-        public JobHandle GatherAndBuild(ref SystemState state, ref EntitySpatialSphereMap map, JobHandle dependency)
+        public JobHandle GatherAndBuild(ref SystemState state, ref EntitySpatialCapsuleMap map, JobHandle dependency)
         {
             _transformHandle.Update(ref state);
             _shapeHandle.Update(ref state);
@@ -123,7 +123,7 @@ namespace FireAlt.Core
         private struct GatherJob : IJobChunk
         {
             [ReadOnly] public ComponentTypeHandle<LocalTransform> TransformHandle;
-            [ReadOnly] public ComponentTypeHandle<SpatialSphereShape> ShapeHandle;
+            [ReadOnly] public ComponentTypeHandle<SpatialCapsuleShape> ShapeHandle;
             [ReadOnly] public EntityTypeHandle EntityHandle;
             [ReadOnly] public NativeArray<int> FirstEntityIndices;
             [NativeDisableParallelForRestriction] public NativeArray<float3> Positions;

@@ -17,13 +17,13 @@ using SphereCollider = Unity.Physics.SphereCollider;
 namespace FireAlt.Core.Tests
 {
     /// <summary>
-    /// Compares SpatialSphereMap with the Unity Physics broadphase on sphere worlds, one of which adds upright capsules.
+    /// Compares SpatialCapsuleMap with the Unity Physics broadphase on worlds of spheres, upright capsules or both.
     /// "Flat" is the same map forced to one level, which is a plain grid padded by the global max radius.
     /// </summary>
-    public class SpatialSphereMapBenchmarks
+    public class SpatialCapsuleMapBenchmarks
     {
-        private const string ReportPath = "Logs/SpatialSphereMapBenchmark.md";
-        private const string SweepReportPath = "Logs/SpatialSphereMapCellScaleSweep.md";
+        private const string ReportPath = "Logs/SpatialCapsuleMapBenchmark.md";
+        private const string SweepReportPath = "Logs/SpatialCapsuleMapCellScaleSweep.md";
         private const int WarmupRuns = 3;
         private const int MeasureRuns = 15;
         private const int BatchSize = 64;
@@ -31,6 +31,8 @@ namespace FireAlt.Core.Tests
         private const float LargeQueryRadius = 8f;
         private const float BaseRadius = 0.5f;
         private const float GiantHalfHeightPerRadius = 2f;
+        private const float CrowdHalfHeightPerRadius = 1f;
+        private static readonly float3 SlashHalfExtents = new(1.5f, 1f, 1f);
 
         private enum Scenario
         {
@@ -40,6 +42,9 @@ namespace FireAlt.Core.Tests
             CrowdPlusTenPercentDouble,
             ContinuousSizes,
             CrowdPlusEightGiants,
+            CapsuleCrowd,
+            CapsulePile,
+            MostlyCapsules,
         }
 
         private StringBuilder _report;
@@ -52,9 +57,9 @@ namespace FireAlt.Core.Tests
         {
             _report = new StringBuilder();
             _report.AppendLine($"Workers: {Unity.Jobs.LowLevel.Unsafe.JobsUtility.JobWorkerCount}, " +
-                $"median of {MeasureRuns} runs, times in ms. Queries run as parallel jobs, one query per sphere.");
+                $"median of {MeasureRuns} runs, times in ms. Queries run as parallel jobs, one query per body.");
             _report.AppendLine();
-            _report.AppendLine("| Scenario | N | Operation | BVH | Flat grid | Sphere map | Map vs BVH | Map vs flat | Levels + loose |");
+            _report.AppendLine("| Scenario | N | Operation | BVH | Flat grid | Capsule map | Map vs BVH | Map vs flat | Levels + loose |");
             _report.AppendLine("|---|---|---|---|---|---|---|---|---|");
 
             foreach (Scenario scenario in Enum.GetValues(typeof(Scenario)))
@@ -89,9 +94,9 @@ namespace FireAlt.Core.Tests
                 Generate(scenario, positions, radii, halfHeights, directions, largeCenters);
                 foreach (var cellScale in new[] { 1f, 1.5f, 2f, 3f, 4f })
                 {
-                    var config = SpatialSphereMapConfig.Default;
+                    var config = SpatialCapsuleMapConfig.Default;
                     config.CellScale = cellScale;
-                    var map = new SpatialSphereMap(config);
+                    var map = new SpatialCapsuleMap(config);
                     var build = Measure(() => map.Build(positions, radii, halfHeights, default).Complete());
                     var cast = Measure(() => new MapCastJob
                     {
@@ -130,27 +135,31 @@ namespace FireAlt.Core.Tests
             var directions = new NativeArray<float3>(count, Allocator.Persistent);
             var largeCenters = new NativeArray<float3>(LargeQueryCount, Allocator.Persistent);
             var largeRadii = new NativeArray<float>(LargeQueryCount, Allocator.Persistent);
+            var uprightBoxes = new NativeArray<quaternion>(count, Allocator.Persistent);
+            var tiltedBoxes = new NativeArray<quaternion>(count, Allocator.Persistent);
             var bvhResults = new NativeArray<int>(count, Allocator.Persistent);
             var flatResults = new NativeArray<int>(count, Allocator.Persistent);
             var mapResults = new NativeArray<int>(count, Allocator.Persistent);
             var buildStaticTree = new NativeReference<int>(1, Allocator.Persistent);
             var collider = SphereCollider.Create(new SphereGeometry { Radius = 1f });
+            var halfHeightPerRadius = HalfHeightPerRadius(scenario);
             var capsule = CapsuleCollider.Create(new CapsuleGeometry
             {
-                Vertex0 = new float3(0f, -GiantHalfHeightPerRadius, 0f),
-                Vertex1 = new float3(0f, GiantHalfHeightPerRadius, 0f),
+                Vertex0 = new float3(0f, -halfHeightPerRadius, 0f),
+                Vertex1 = new float3(0f, halfHeightPerRadius, 0f),
                 Radius = 1f,
             });
             var world = new PhysicsWorld(1, count, 0);
-            var flatConfig = SpatialSphereMapConfig.Default;
+            var flatConfig = SpatialCapsuleMapConfig.Default;
             flatConfig.MaxLevels = 1;
             flatConfig.LooseThreshold = 0;
-            var flat = new SpatialSphereMap(flatConfig);
-            var map = new SpatialSphereMap(SpatialSphereMapConfig.Default);
+            var flat = new SpatialCapsuleMap(flatConfig);
+            var map = new SpatialCapsuleMap(SpatialCapsuleMapConfig.Default);
 
             try
             {
                 Generate(scenario, positions, radii, halfHeights, directions, largeCenters);
+                GenerateBoxRotations(uprightBoxes, tiltedBoxes);
                 var bodies = world.DynamicBodies;
                 var velocities = world.MotionVelocities;
                 var motions = world.MotionDatas;
@@ -235,6 +244,28 @@ namespace FireAlt.Core.Tests
                 AssertSameTotal(bvhResults, mapResults, LargeQueryCount);
                 Row(name, count, $"{LargeQueryCount} overlaps, radius {LargeQueryRadius}", bvhLarge, flatLarge,
                     mapLarge, shape);
+
+                foreach (var (label, rotations) in new[] { ("upright", uprightBoxes), ("tilted", tiltedBoxes) })
+                {
+                    var bvhBox = Measure(() => new BvhBoxJob
+                    {
+                        World = world.CollisionWorld, Centers = positions, Rotations = rotations,
+                        HalfExtents = SlashHalfExtents, Results = bvhResults,
+                    }.ScheduleParallel(count, BatchSize, default).Complete());
+                    var flatBox = Measure(() => new MapBoxJob
+                    {
+                        Map = flat.AsReadOnly(), Centers = positions, Rotations = rotations,
+                        HalfExtents = SlashHalfExtents, Results = flatResults,
+                    }.ScheduleParallel(count, BatchSize, default).Complete());
+                    var mapBox = Measure(() => new MapBoxJob
+                    {
+                        Map = map.AsReadOnly(), Centers = positions, Rotations = rotations,
+                        HalfExtents = SlashHalfExtents, Results = mapResults,
+                    }.ScheduleParallel(count, BatchSize, default).Complete());
+                    Assert.That(mapResults.ToArray(), Is.EqualTo(flatResults.ToArray()));
+                    AssertSameTotal(bvhResults, mapResults, count);
+                    Row(name, count, $"Slash box, {label}", bvhBox, flatBox, mapBox, shape);
+                }
             }
             finally
             {
@@ -247,12 +278,29 @@ namespace FireAlt.Core.Tests
                 mapResults.Dispose();
                 flatResults.Dispose();
                 bvhResults.Dispose();
+                tiltedBoxes.Dispose();
+                uprightBoxes.Dispose();
                 largeRadii.Dispose();
                 largeCenters.Dispose();
                 directions.Dispose();
                 halfHeights.Dispose();
                 radii.Dispose();
                 positions.Dispose();
+            }
+        }
+
+        private static float HalfHeightPerRadius(Scenario scenario)
+        {
+            return scenario == Scenario.CrowdPlusEightGiants ? GiantHalfHeightPerRadius : CrowdHalfHeightPerRadius;
+        }
+
+        private static void GenerateBoxRotations(NativeArray<quaternion> upright, NativeArray<quaternion> tilted)
+        {
+            var random = new Random(0xB0C5u);
+            for (var i = 0; i < upright.Length; i++)
+            {
+                upright[i] = quaternion.RotateY(random.NextFloat(0f, 2f * math.PI));
+                tilted[i] = random.NextQuaternionRotation();
             }
         }
 
@@ -281,6 +329,11 @@ namespace FireAlt.Core.Tests
                     case Scenario.ContinuousSizes:
                         radius = BaseRadius * math.exp2(random.NextFloat(-1f, 3f));
                         break;
+                    case Scenario.CapsuleCrowd:
+                    case Scenario.CapsulePile:
+                    case Scenario.MostlyCapsules when i % 10 != 0:
+                        halfHeight = radius * CrowdHalfHeightPerRadius;
+                        break;
                 }
 
                 radii[i] = radius;
@@ -288,12 +341,14 @@ namespace FireAlt.Core.Tests
                 footprint += math.PI * radius * radius;
             }
 
-            // Half of the ground is covered; the pile stacks the same crowd four layers deep.
-            var layers = scenario == Scenario.Pile ? 4f : 1f;
+            // Half of the ground is covered; a pile stacks the same crowd four layers deep.
+            var pile = scenario is Scenario.Pile or Scenario.CapsulePile;
+            var layers = pile ? 4f : 1f;
+            var layerHeight = 2f * BaseRadius * (scenario == Scenario.CapsulePile ? 1f + CrowdHalfHeightPerRadius : 1f);
             var halfSize = math.sqrt(footprint * 2f / layers) * 0.5f;
             for (var i = 0; i < count; i++)
             {
-                var height = scenario == Scenario.Pile ? random.NextFloat(0f, layers * 2f * BaseRadius) : 0f;
+                var height = pile ? random.NextFloat(0f, layers * layerHeight) : 0f;
                 var ground = random.NextFloat2(-halfSize, halfSize);
                 positions[i] = new float3(ground.x, radii[i] + halfHeights[i] + height, ground.y);
                 var direction = random.NextFloat2Direction();
@@ -371,7 +426,7 @@ namespace FireAlt.Core.Tests
         [BurstCompile(CompileSynchronously = true)]
         private struct MapCastJob : IJobFor
         {
-            public SpatialSphereMap.ReadOnly Map;
+            public SpatialCapsuleMap.ReadOnly Map;
             [ReadOnly] public NativeArray<float3> Positions;
             [ReadOnly] public NativeArray<float> Radii;
             [ReadOnly] public NativeArray<float3> Directions;
@@ -407,7 +462,7 @@ namespace FireAlt.Core.Tests
         [BurstCompile(CompileSynchronously = true)]
         private struct MapOverlapJob : IJobFor
         {
-            public SpatialSphereMap.ReadOnly Map;
+            public SpatialCapsuleMap.ReadOnly Map;
             [ReadOnly] public NativeArray<float3> Centers;
             [ReadOnly] public NativeArray<float> Radii;
             public float ExtraRadius;
@@ -417,7 +472,7 @@ namespace FireAlt.Core.Tests
             {
                 var radius = ExtraRadius + Radii[index];
                 var hits = 0;
-                foreach (var _ in Map.SpheresInSphere(Centers[index], radius))
+                foreach (var _ in Map.CapsulesInSphere(Centers[index], radius))
                 {
                     hits++;
                 }
@@ -440,6 +495,45 @@ namespace FireAlt.Core.Tests
                 var radius = ExtraRadius + Radii[index];
                 var collector = new CountingCollector(radius);
                 World.OverlapSphereCustom(Centers[index], radius, ref collector, CollisionFilter.Default);
+                Results[index] = collector.NumHits;
+            }
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        private struct MapBoxJob : IJobFor
+        {
+            public SpatialCapsuleMap.ReadOnly Map;
+            [ReadOnly] public NativeArray<float3> Centers;
+            [ReadOnly] public NativeArray<quaternion> Rotations;
+            public float3 HalfExtents;
+            [WriteOnly] public NativeArray<int> Results;
+
+            public void Execute(int index)
+            {
+                var hits = 0;
+                foreach (var _ in Map.CapsulesInBox(Centers[index], Rotations[index], HalfExtents))
+                {
+                    hits++;
+                }
+
+                Results[index] = hits;
+            }
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        private struct BvhBoxJob : IJobFor
+        {
+            [ReadOnly] public CollisionWorld World;
+            [ReadOnly] public NativeArray<float3> Centers;
+            [ReadOnly] public NativeArray<quaternion> Rotations;
+            public float3 HalfExtents;
+            [WriteOnly] public NativeArray<int> Results;
+
+            public void Execute(int index)
+            {
+                var collector = new CountingCollector(0f);
+                World.OverlapBoxCustom(Centers[index], Rotations[index], HalfExtents, ref collector,
+                    CollisionFilter.Default);
                 Results[index] = collector.NumHits;
             }
         }
