@@ -45,7 +45,7 @@ namespace FireAlt.Core.Tests
             }
             finally
             {
-                Object.DestroyImmediate(host);
+                host.Close();
             }
         }
 

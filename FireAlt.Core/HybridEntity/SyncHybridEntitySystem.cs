@@ -76,29 +76,44 @@ namespace FireAlt.Core
             public void Execute(int index, [ReadOnly] TransformAccess transform)
             {
                 var entity = Entities[index];
-                
-                var hasLocalTransform = LocalTransform.TryGetRefRW(entity, out var localTransformRW);
-                var hasPostTransformMatrix = PostTransformMatrix.TryGetRefRW(entity, out var postTransformMatrixRW);
 
-                if (!hasLocalTransform && !hasPostTransformMatrix && LocalToWorld.TryGetRefRW(entity, out var ltwRW))
+                var hasLocalTransform = LocalTransform.TryGetComponent(entity, out var localTransform);
+                var hasPostTransformMatrix = PostTransformMatrix.TryGetComponent(entity, out var postTransformMatrix);
+
+                // Lookup writes bump the chunk's change version, so unchanged values are never written back.
+                if (!hasLocalTransform && !hasPostTransformMatrix
+                    && LocalToWorld.TryGetComponent(entity, out var localToWorld))
                 {
-                    ltwRW.ValueRW.Value = float4x4.TRS(transform.position, transform.rotation, transform.localScale);
+                    float4x4 matrix = transform.localToWorldMatrix;
+                    if (!localToWorld.Value.Equals(matrix))
+                    {
+                        LocalToWorld[entity] = new LocalToWorld { Value = matrix };
+                    }
                 }
-                
+
                 if (hasLocalTransform)
                 {
                     var hasParent = Parent.HasComponent(entity);
-                    localTransformRW.ValueRW.Position = hasParent ? transform.localPosition : transform.position;
-                    localTransformRW.ValueRW.Rotation = hasParent ? transform.localRotation : transform.rotation;
-                
-                    localTransformRW.ValueRW.Scale = HybridEntityUtils.IsNonUniformScale(transform) 
-                        ? 1f 
-                        : transform.localScale.x;
+                    var value = new LocalTransform
+                    {
+                        Position = hasParent ? transform.localPosition : transform.position,
+                        Rotation = hasParent ? transform.localRotation : transform.rotation,
+                        Scale = HybridEntityUtils.IsNonUniformScale(transform) ? 1f : transform.localScale.x,
+                    };
+                    if (!value.Position.Equals(localTransform.Position) || !value.Rotation.Equals(localTransform.Rotation)
+                        || value.Scale != localTransform.Scale)
+                    {
+                        LocalTransform[entity] = value;
+                    }
                 }
 
                 if (hasPostTransformMatrix)
                 {
-                    postTransformMatrixRW.ValueRW = new PostTransformMatrix { Value = float4x4.Scale(transform.localScale) };
+                    var scale = float4x4.Scale(transform.localScale);
+                    if (!postTransformMatrix.Value.Equals(scale))
+                    {
+                        PostTransformMatrix[entity] = new PostTransformMatrix { Value = scale };
+                    }
                 }
             }
         }

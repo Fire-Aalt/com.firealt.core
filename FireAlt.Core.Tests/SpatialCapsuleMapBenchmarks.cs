@@ -1,3 +1,4 @@
+#if UNITY_PHYSICS
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -593,3 +594,5 @@ namespace FireAlt.Core.Tests
         }
     }
 }
+
+#endif

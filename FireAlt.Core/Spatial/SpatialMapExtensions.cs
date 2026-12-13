@@ -3,7 +3,9 @@ using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using Unity.Mathematics;
+#if UNITY_PHYSICS
 using Unity.Physics;
+#endif
 
 namespace FireAlt.Core
 {
@@ -23,6 +25,7 @@ namespace FireAlt.Core
         }
     }
     
+#if UNITY_PHYSICS
     public readonly struct FindNearestNCollisionInput
     {
         public readonly CollisionWorld CollisionWorld;
@@ -34,6 +37,7 @@ namespace FireAlt.Core
             CollisionFilter = collisionFilter;
         }
     }
+#endif
     
     public static class SpatialMapExtensions
     {
@@ -53,6 +57,7 @@ namespace FireAlt.Core
             }.Schedule(dependency);
         }
 
+#if UNITY_PHYSICS
         public static JobHandle ScheduleFindNearestNNoRayCollisionJob(this EntitySpatialMap spatialMap,
             ref NativeList<EntityWithDistance> results, in FindNearestNInput input,
             in FindNearestNCollisionInput collisionInput, JobHandle dependency)
@@ -72,6 +77,7 @@ namespace FireAlt.Core
                 CheckNoRayCollision = true,
             }.Schedule(dependency);
         }
+#endif
         
         private static void ClearAndResize(ref NativeList<EntityWithDistance> results, int n)
         {
@@ -94,9 +100,11 @@ namespace FireAlt.Core
             public NativeList<EntityWithDistance> ClosestEntities;
             
             public bool CheckNoRayCollision;
+#if UNITY_PHYSICS
             [NativeDisableContainerSafetyRestriction]
             public CollisionWorld CollisionWorld;
             public CollisionFilter CollisionFilter;
+#endif
             
             private uint2 _searchCell;
             private IndexWithDistance _worstResult;
@@ -214,6 +222,7 @@ namespace FireAlt.Core
 
             private bool NoRayCollisionCheck(float3 targetPos)
             {
+#if UNITY_PHYSICS
                 if (CheckNoRayCollision)
                 {
                     var collisionRay = new RaycastInput
@@ -227,6 +236,7 @@ namespace FireAlt.Core
                         return false;
                     }
                 }
+#endif
                 return true;
             }
 

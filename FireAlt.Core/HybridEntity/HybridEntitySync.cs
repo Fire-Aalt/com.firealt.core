@@ -7,9 +7,13 @@ namespace FireAlt.Core
     {
         public UnityObjectRef<MonoBehaviour> MonoBehaviour;
 
-        public HybridEntitySync(MonoBehaviour monoBehaviour)
+        /// <summary>Destroy the entity once its MonoBehaviour is gone, instead of only removing this component.</summary>
+        public bool DestroyWithOwner;
+
+        public HybridEntitySync(MonoBehaviour monoBehaviour, bool destroyWithOwner = false)
         {
             MonoBehaviour = monoBehaviour;
+            DestroyWithOwner = destroyWithOwner;
         }
     }
 }

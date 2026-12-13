@@ -43,7 +43,7 @@ namespace FireAlt.Core
                     var monoBehaviour = link.ValueRO.MonoBehaviour.Value;
                     if (monoBehaviour == null)
                     {
-                        initEcb.RemoveComponent<HybridEntitySync>(self);
+                        ReleaseOrphan(initEcb, self, link.ValueRO.DestroyWithOwner);
                         continue;
                     }
 
@@ -68,7 +68,7 @@ namespace FireAlt.Core
                 var monoBehaviour = link.ValueRO.MonoBehaviour.Value;
                 if (monoBehaviour == null)
                 {
-                    ecb.RemoveComponent<HybridEntitySync>(self);
+                    ReleaseOrphan(ecb, self, link.ValueRO.DestroyWithOwner);
                     continue;
                 }
 
@@ -84,6 +84,18 @@ namespace FireAlt.Core
                 ecb.Playback(EntityManager);
             }
             Profiler.EndSample();
+        }
+
+        private static void ReleaseOrphan(EntityCommandBuffer ecb, Entity entity, bool destroy)
+        {
+            if (destroy)
+            {
+                ecb.DestroyEntity(entity);
+            }
+            else
+            {
+                ecb.RemoveComponent<HybridEntitySync>(entity);
+            }
         }
     }
 }

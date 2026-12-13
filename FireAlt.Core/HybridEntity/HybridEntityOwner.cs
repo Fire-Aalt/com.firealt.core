@@ -1,0 +1,178 @@
+using System;
+using System.Collections.Generic;
+using FireAlt.Core.EntityCommands;
+using Unity.Entities;
+using Unity.Scripting.LifecycleManagement;
+using UnityEngine;
+
+namespace FireAlt.Core
+{
+    public delegate void HybridEntityBuild(ref EntityManagerCommands commands);
+
+    /// <summary>An entity a MonoBehaviour owns in the default world, rebuilt whenever that world is recreated.</summary>
+    public struct HybridEntityOwner
+    {
+        private int _id;
+
+        public readonly bool IsRegistered => _id != 0 && HybridEntityOwnerRegistry.Records.ContainsKey(_id);
+
+        public readonly Entity Entity => TryGetRecord(out var record) && record.IsLive ? record.Entity : Entity.Null;
+
+        public readonly World World => TryGetRecord(out var record) && record.IsLive ? record.World : null;
+
+        /// <summary>Registers the owner and creates its entity once the default world exists.</summary>
+        public void Ensure(MonoBehaviour owner, HybridEntityBuild build)
+        {
+            if (owner == null)
+            {
+                throw new ArgumentNullException(nameof(owner));
+            }
+
+            if (!TryGetRecord(out var record))
+            {
+                record = new HybridEntityOwnerRegistry.Record();
+                _id = HybridEntityOwnerRegistry.Add(record);
+            }
+
+            record.Owner = owner;
+            record.Build = build ?? throw new ArgumentNullException(nameof(build));
+            record.Ensure();
+        }
+
+        /// <summary>Destroys the entity and builds it again.</summary>
+        public readonly void Rebuild()
+        {
+            if (TryGetRecord(out var record))
+            {
+                record.Destroy();
+                record.Ensure();
+            }
+        }
+
+        /// <summary>Destroys the entity and unregisters the owner.</summary>
+        public void Release()
+        {
+            if (TryGetRecord(out var record))
+            {
+                record.Destroy();
+                HybridEntityOwnerRegistry.Records.Remove(_id);
+            }
+
+            _id = 0;
+        }
+
+        private readonly bool TryGetRecord(out HybridEntityOwnerRegistry.Record record)
+        {
+            record = null;
+            return _id != 0 && HybridEntityOwnerRegistry.Records.TryGetValue(_id, out record);
+        }
+    }
+
+    [NoAutoStaticsCleanup]
+    internal static class HybridEntityOwnerRegistry
+    {
+        public static readonly Dictionary<int, Record> Records = new();
+
+        private static readonly List<int> Stale = new();
+        private static int _nextId;
+
+        public static int Add(Record record)
+        {
+            int id = ++_nextId;
+            Records.Add(id, record);
+            return id;
+        }
+
+        public static void EnsureAll(World world)
+        {
+            if (Records.Count == 0 || world != World.DefaultGameObjectInjectionWorld)
+            {
+                return;
+            }
+
+            Stale.Clear();
+            foreach (var pair in Records)
+            {
+                if (pair.Value.Owner == null)
+                {
+                    Stale.Add(pair.Key);
+                    continue;
+                }
+
+                if (pair.Value.FailedWorld == world)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    pair.Value.Ensure();
+                }
+                catch (Exception exception)
+                {
+                    pair.Value.FailedWorld = world;
+                    Debug.LogException(exception, pair.Value.Owner);
+                }
+            }
+
+            foreach (int id in Stale)
+            {
+                Records[id].Destroy();
+                Records.Remove(id);
+            }
+        }
+
+        internal sealed class Record
+        {
+            public MonoBehaviour Owner;
+            public HybridEntityBuild Build;
+            public World World;
+            public Entity Entity;
+            public World FailedWorld;
+
+            public bool IsLive => World is { IsCreated: true } && World.EntityManager.Exists(Entity);
+
+            public void Ensure()
+            {
+                var world = World.DefaultGameObjectInjectionWorld;
+                if (world is not { IsCreated: true } || (World == world && IsLive))
+                {
+                    return;
+                }
+
+                Destroy();
+                FailedWorld = null;
+                var entityManager = world.EntityManager;
+                var commands = new EntityManagerCommands(entityManager);
+                var entity = commands.CreateEntity();
+                entityManager.AddComponentData(entity, new HybridEntitySync(Owner, true));
+#if UNITY_EDITOR
+                entityManager.SetName(entity, Owner.name);
+#endif
+                try
+                {
+                    Build(ref commands);
+                }
+                catch
+                {
+                    entityManager.DestroyEntity(entity);
+                    throw;
+                }
+
+                World = world;
+                Entity = entity;
+            }
+
+            public void Destroy()
+            {
+                if (IsLive)
+                {
+                    World.EntityManager.DestroyEntity(Entity);
+                }
+
+                World = null;
+                Entity = Entity.Null;
+            }
+        }
+    }
+}
