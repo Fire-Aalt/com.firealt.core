@@ -1,4 +1,5 @@
 using FireAlt.Core.Inspectors;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
@@ -7,9 +8,14 @@ using UnityEngine.UIElements;
 namespace FireAlt.Core.Editor.Inspectors
 {
     [CustomPropertyDrawer(typeof(InlineScriptableObjectAttribute))]
+    [NoAutoStaticsCleanup]
     public class InlineScriptableObjectPropertyDrawer : PropertyDrawer
     {
         private const string SCRIPT_PROPERTY_NAME = "m_Script";
+        private const string IMGUI_INSPECTOR_CLASS = "unity-inspector-element--imgui";
+
+        private static readonly System.Type GenericInspectorType =
+            typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.GenericInspector");
 
         public override VisualElement CreatePropertyGUI(SerializedProperty property)
         {
@@ -88,7 +94,45 @@ namespace FireAlt.Core.Editor.Inspectors
                 return;
             }
 
-            var serializedObject = new SerializedObject(property.objectReferenceValue);
+            if (!TryAddCustomInspector(bodyContainer, property.objectReferenceValue))
+            {
+                AddPropertyFields(bodyContainer, property.objectReferenceValue);
+            }
+        }
+
+        private static bool TryAddCustomInspector(VisualElement parent, Object target)
+        {
+            var editor = UnityEditor.Editor.CreateEditor(target);
+            if (editor.GetType() == GenericInspectorType)
+            {
+                Object.DestroyImmediate(editor);
+                return false;
+            }
+
+            var inspector = new InspectorElement(editor);
+            inspector.RegisterCallback<GeometryChangedEvent>(_ => RemoveImguiMargins(inspector, editor));
+            inspector.RegisterCallback<DetachFromPanelEvent>(_ => Object.DestroyImmediate(editor));
+            parent.Add(inspector);
+            return true;
+        }
+
+        // InspectorElement pads IMGUI editors with the inspector window's margins, which indent them inside the box.
+        // Whether the editor is IMGUI is only known once the element has built its content.
+        private static void RemoveImguiMargins(InspectorElement inspector, UnityEditor.Editor editor)
+        {
+            if (!editor || !editor.UseDefaultMargins() || !inspector.ClassListContains(IMGUI_INSPECTOR_CLASS))
+            {
+                return;
+            }
+
+            var margins = EditorStyles.inspectorDefaultMargins.padding;
+            inspector.style.marginLeft = -margins.left;
+            inspector.style.marginRight = -margins.right;
+        }
+
+        private static void AddPropertyFields(VisualElement parent, Object target)
+        {
+            var serializedObject = new SerializedObject(target);
             var iterator = serializedObject.GetIterator();
             var enterChildren = true;
             while (iterator.NextVisible(enterChildren))
@@ -102,7 +146,7 @@ namespace FireAlt.Core.Editor.Inspectors
                 var child = iterator.Copy();
                 var childField = new PropertyField(child);
                 childField.Bind(serializedObject);
-                bodyContainer.Add(childField);
+                parent.Add(childField);
             }
         }
 
