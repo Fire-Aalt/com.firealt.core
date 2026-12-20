@@ -13,7 +13,7 @@ namespace FireAlt.Core.Testing
     {
         private bool _jobsDebuggerWasEnabled;
         private PlayerLoopSystem _previousPlayerLoop;
-        private World _previousWorld;
+        private InjectionWorldScope _worldScope;
 
         private World _world;
 
@@ -36,8 +36,8 @@ namespace FireAlt.Core.Testing
             _previousPlayerLoop = PlayerLoop.GetCurrentPlayerLoop();
             PlayerLoop.SetPlayerLoop(PlayerLoop.GetDefaultPlayerLoop());
 
-            _previousWorld = World.DefaultGameObjectInjectionWorld;
-            _world = World.DefaultGameObjectInjectionWorld = new World("Test World", IsEditModeTest ? WorldFlags.Editor : WorldFlags.Game);
+            _world = new World("Test World", IsEditModeTest ? WorldFlags.Editor : WorldFlags.Game);
+            _worldScope = new InjectionWorldScope(_world);
             World.UpdateAllocatorEnableBlockFree = true;
             Manager = World.EntityManager;
             ManagerDebug = new EntityManager.EntityManagerDebug(Manager);
@@ -49,7 +49,7 @@ namespace FireAlt.Core.Testing
 
             BlobAssetStore = new BlobAssetStore(128);
 
-#if (UNITY_EDITOR || DEBUG) && !DISABLE_ENTITIES_JOURNALING
+#if (UNITY_EDITOR || DEBUG) && !DISABLE_ENTITIES_JOURNALING && !UNITY_7000_0_OR_NEWER
             // In case entities journaling is initialized, clear it
 #pragma warning disable CS0618 // Type or member is obsolete
             EntitiesJournaling.Clear();
@@ -68,11 +68,9 @@ namespace FireAlt.Core.Testing
 
             ManagerDebug.CheckInternalConsistency();
 
+            _worldScope.Dispose();
             World.Dispose();
             _world = null;
-
-            World.DefaultGameObjectInjectionWorld = _previousWorld;
-            _previousWorld = null;
 
             Manager = default;
 

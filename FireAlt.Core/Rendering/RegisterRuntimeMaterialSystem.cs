@@ -42,6 +42,7 @@ namespace FireAlt.Core.Rendering
         protected override void OnDestroy()
         {
             SystemAPI.GetSingleton<Singleton>().Dispose();
+            EntityManager.DestroyEntity(SystemAPI.GetSingletonEntity<Singleton>());
         }
 
         protected override void OnUpdate()

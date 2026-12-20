@@ -147,7 +147,7 @@ namespace FireAlt.Core.Collections
         }
 
         [BurstCompile]
-        private struct DisposeJob : IJob
+        public struct DisposeJob : IJob
         {
             public UnsafeThreadData<T> Data;
 

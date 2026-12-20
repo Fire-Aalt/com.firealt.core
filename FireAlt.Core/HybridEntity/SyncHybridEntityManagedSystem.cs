@@ -20,6 +20,10 @@ namespace FireAlt.Core
         protected override void OnDestroy()
         {
             SystemAPI.GetSingleton<SyncTransformToEntityContainer>().Dispose();
+            // Entities 7 carries the Editor World's entities into the Play Mode world.
+            EntityManager.RemoveComponent<SyncTransformToEntity>(SystemAPI.QueryBuilder().WithAll<SyncTransformToEntity>()
+                .WithOptions(EntityQueryOptions.IncludeDisabledEntities | EntityQueryOptions.IncludePrefab).Build());
+            EntityManager.DestroyEntity(SystemAPI.GetSingletonEntity<SyncTransformToEntityContainer>());
         }
 
         [SuppressMessage("FireAlt.Analyzers", "FA1001", Justification = "Init logic which is rare")]

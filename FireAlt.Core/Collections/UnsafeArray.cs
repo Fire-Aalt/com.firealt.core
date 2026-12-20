@@ -485,30 +485,6 @@ namespace FireAlt.Core.Collections
             }
         }
 
-        private struct UnsafeArrayDisposeJob : IJob
-        {
-            internal UnsafeArrayDispose Data;
-
-            public void Execute()
-            {
-                Data.Dispose();
-            }
-        }
-
-        [NativeContainer]
-        private struct UnsafeArrayDispose
-        {
-            [NativeDisableUnsafePtrRestriction]
-            internal unsafe void* Buffer;
-
-            internal Allocator AllocatorLabel;
-
-            public unsafe void Dispose()
-            {
-                UnsafeUtility.FreeTracked(Buffer, AllocatorLabel);
-            }
-        }
-
         private sealed class UnsafeArrayDebugView
         {
             private UnsafeArray<T> _array;
@@ -519,6 +495,30 @@ namespace FireAlt.Core.Collections
             }
 
             public T[] Items => _array.ToArray();
+        }
+    }
+
+    internal struct UnsafeArrayDisposeJob : IJob
+    {
+        internal UnsafeArrayDispose Data;
+
+        public void Execute()
+        {
+            Data.Dispose();
+        }
+    }
+
+    [NativeContainer]
+    internal struct UnsafeArrayDispose
+    {
+        [NativeDisableUnsafePtrRestriction]
+        internal unsafe void* Buffer;
+
+        internal Allocator AllocatorLabel;
+
+        public unsafe void Dispose()
+        {
+            UnsafeUtility.FreeTracked(Buffer, AllocatorLabel);
         }
     }
 }

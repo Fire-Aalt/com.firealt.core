@@ -45,17 +45,20 @@ namespace FireAlt.Core
         {
             EntityManager.CompleteAllTrackedJobs();
 
-            var instances = SystemAPI.QueryBuilder()
+            var query = SystemAPI.QueryBuilder()
                 .WithAll<HybridGameObjectInstance>()
-                .WithOptions(EntityQueryOptions.IncludeDisabledEntities)
-                .Build()
-                .ToComponentDataArray<HybridGameObjectInstance>(Allocator.Temp);
-            foreach (var instance in instances)
+                .WithOptions(EntityQueryOptions.IncludeDisabledEntities | EntityQueryOptions.IncludePrefab)
+                .Build();
+            foreach (var instance in query.ToComponentDataArray<HybridGameObjectInstance>(Allocator.Temp))
             {
                 DestroyInstance(instance);
             }
 
+            // Entities 7 carries the Editor World's entities into the Play Mode world.
+            EntityManager.RemoveComponent<HybridGameObjectInstance>(query);
+
             SystemAPI.GetSingleton<HybridGameObjectTransforms>().Dispose();
+            EntityManager.DestroyEntity(SystemAPI.GetSingletonEntity<HybridGameObjectTransforms>());
 
             if (_staging != null)
             {

@@ -36,6 +36,17 @@ namespace FireAlt.Core
 
             record.Owner = owner;
             record.Build = build ?? throw new ArgumentNullException(nameof(build));
+#if UNITY_EDITOR
+            // Entities creates its Edit Mode world only for SubScenes and its own windows,
+            // and Edit Mode runs the player loop only when asked.
+            if (!Application.isPlaying)
+            {
+#if !UNITY_7000_0_OR_NEWER
+                DefaultWorldInitialization.DefaultLazyEditModeInitialize();
+#endif
+                UnityEditor.EditorApplication.QueuePlayerLoopUpdate();
+            }
+#endif
             record.Ensure();
         }
 

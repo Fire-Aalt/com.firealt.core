@@ -1,6 +1,6 @@
 using System;
-using Unity.Assertions;
 using Unity.Collections;
+using UnityEngine.Assertions;
 
 namespace FireAlt.Core.Extensions
 {

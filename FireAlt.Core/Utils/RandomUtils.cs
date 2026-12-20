@@ -1,8 +1,8 @@
 using FireAlt.Core.Collections;
-using Unity.Assertions;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
+using UnityEngine.Assertions;
 
 namespace FireAlt.Core.Utility
 {

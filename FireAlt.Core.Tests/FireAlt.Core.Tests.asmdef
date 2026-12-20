@@ -4,6 +4,7 @@
     "references": [
         "FireAlt.Core",
         "FireAlt.Core.Editor",
+        "FireAlt.Core.Testing",
         "Unity.Entities",
         "Unity.Transforms",
         "Unity.PerformanceTesting",
