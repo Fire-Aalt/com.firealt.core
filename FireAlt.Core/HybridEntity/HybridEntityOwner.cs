@@ -21,7 +21,11 @@ namespace FireAlt.Core
         public readonly World World => TryGetRecord(out var record) && record.IsLive ? record.World : null;
 
         /// <summary>Registers the owner and creates its entity once the default world exists.</summary>
-        public void Ensure(MonoBehaviour owner, HybridEntityBuild build)
+        /// <param name="releasedOnDisable">
+        /// The owner calls <see cref="Release"/> in OnDisable, so its entity never outlives the enabled state. Such owners cost
+        /// nothing per frame. The others are asked every frame whether they are enabled.
+        /// </param>
+        public void Ensure(MonoBehaviour owner, HybridEntityBuild build, bool releasedOnDisable = false)
         {
             if (owner == null)
             {
@@ -35,6 +39,7 @@ namespace FireAlt.Core
             }
 
             record.Owner = owner;
+            record.ReleasedOnDisable = releasedOnDisable;
             record.Build = build ?? throw new ArgumentNullException(nameof(build));
 #if UNITY_EDITOR
             // Entities creates its Edit Mode world only for SubScenes and its own windows,
@@ -66,7 +71,7 @@ namespace FireAlt.Core
             if (TryGetRecord(out var record))
             {
                 record.Destroy();
-                HybridEntityOwnerRegistry.Records.Remove(_id);
+                HybridEntityOwnerRegistry.Remove(_id);
             }
 
             _id = 0;
@@ -87,11 +92,21 @@ namespace FireAlt.Core
         private static readonly List<int> Stale = new();
         private static int _nextId;
 
+        /// <summary>Changes with every record that is added, removed, or gains or loses its entity.</summary>
+        public static int Version { get; private set; }
+
         public static int Add(Record record)
         {
             int id = ++_nextId;
             Records.Add(id, record);
+            Version++;
             return id;
+        }
+
+        public static void Remove(int id)
+        {
+            Records.Remove(id);
+            Version++;
         }
 
         public static void EnsureAll(World world)
@@ -129,7 +144,7 @@ namespace FireAlt.Core
             foreach (int id in Stale)
             {
                 Records[id].Destroy();
-                Records.Remove(id);
+                Remove(id);
             }
         }
 
@@ -140,6 +155,7 @@ namespace FireAlt.Core
             public World World;
             public Entity Entity;
             public World FailedWorld;
+            public bool ReleasedOnDisable;
 
             public bool IsLive => World is { IsCreated: true } && World.EntityManager.Exists(Entity);
 
@@ -157,6 +173,11 @@ namespace FireAlt.Core
                 var commands = new EntityManagerCommands(entityManager);
                 var entity = commands.CreateEntity();
                 entityManager.AddComponentData(entity, new HybridEntitySync(Owner, true));
+                if (ReleasedOnDisable)
+                {
+                    entityManager.AddComponent<HybridEntityReleasedOnDisable>(entity);
+                }
+
 #if UNITY_EDITOR
                 entityManager.SetName(entity, Owner.name);
 #endif
@@ -183,6 +204,7 @@ namespace FireAlt.Core
 
                 World = null;
                 Entity = Entity.Null;
+                Version++;
             }
         }
     }

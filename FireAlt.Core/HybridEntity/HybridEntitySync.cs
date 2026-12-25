@@ -16,4 +16,9 @@ namespace FireAlt.Core
             DestroyWithOwner = destroyWithOwner;
         }
     }
+
+    /// <summary>The owner destroys the entity in OnDisable, so nobody has to ask whether the owner is enabled.</summary>
+    public struct HybridEntityReleasedOnDisable : IComponentData
+    {
+    }
 }

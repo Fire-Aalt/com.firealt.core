@@ -12,6 +12,8 @@ namespace FireAlt.Core
     [UpdateInGroup(typeof(BeforeTransformSystemGroup))]
     public partial class SyncHybridEntityManagedSystem : SystemBase
     {
+        private int _entityVersion;
+
         protected override void OnCreate()
         {
             EntityManager.CreateSingleton(new SyncTransformToEntityContainer(8, Allocator.Persistent));
@@ -65,7 +67,25 @@ namespace FireAlt.Core
             Profiler.BeginSample("SetEnabled");
             var ecb = new EntityCommandBuffer(Allocator.Temp);
 
+            // Their owners release them. Only a world that inherited entities can hold some without an owner.
+            int entityVersion = EntityManager.GetComponentOrderVersion<HybridEntitySync>();
+            if (_entityVersion != entityVersion)
+            {
+                _entityVersion = entityVersion;
+                foreach (var (link, self) in SystemAPI.Query<RefRO<HybridEntitySync>>()
+                             .WithAll<HybridEntityReleasedOnDisable>()
+                             .WithEntityAccess()
+                             .WithOptions(EntityQueryOptions.IncludeDisabledEntities))
+                {
+                    if (link.ValueRO.MonoBehaviour.Value == null)
+                    {
+                        ReleaseOrphan(ecb, self, link.ValueRO.DestroyWithOwner);
+                    }
+                }
+            }
+
             foreach (var (link, self) in SystemAPI.Query<RefRO<HybridEntitySync>>()
+                         .WithNone<HybridEntityReleasedOnDisable>()
                          .WithEntityAccess()
                          .WithOptions(EntityQueryOptions.IncludeDisabledEntities))
             {
