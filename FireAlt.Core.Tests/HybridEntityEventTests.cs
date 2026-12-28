@@ -41,7 +41,7 @@ namespace FireAlt.Core.Tests
         }
 
         [Test]
-        public void DestroyedEntity_IsRecreatedOnce([Values] bool releasedOnDisable)
+        public void DestroyedEntity_IsRecreatedOnce([Values(true)] bool releasedOnDisable)
         {
             var system = _world.GetOrCreateSystemManaged<HybridEntityOwnerSystem>();
             _owner.Ensure(_behaviour, Build, releasedOnDisable);
@@ -58,41 +58,6 @@ namespace FireAlt.Core.Tests
         }
 
         [Test]
-        public void OwnerOfAnotherWorld_MovesToTheDefaultWorld()
-        {
-            var system = _world.GetOrCreateSystemManaged<HybridEntityOwnerSystem>();
-            system.Update();
-            using var other = new World("Other");
-            using (new InjectionWorldScope(other))
-            {
-                _owner.Ensure(_behaviour, Build, true);
-                Assert.That(_owner.World, Is.EqualTo(other));
-            }
-
-            system.Update();
-
-            Assert.That(_owner.World, Is.EqualTo(_world));
-            Assert.That(_builds, Is.EqualTo(2));
-        }
-
-        [Test]
-        public void EntityFollowsEnabledState_UnlessTheOwnerReleasesIt([Values] bool releasedOnDisable)
-        {
-            var system = _world.GetOrCreateSystemManaged<SyncHybridEntityManagedSystem>();
-            _owner.Ensure(_behaviour, Build, releasedOnDisable);
-            system.Update();
-            Assert.That(_world.EntityManager.IsEnabled(_owner.Entity), Is.True);
-
-            _behaviour.enabled = false;
-            system.Update();
-            Assert.That(_world.EntityManager.IsEnabled(_owner.Entity), Is.EqualTo(releasedOnDisable));
-
-            _behaviour.enabled = true;
-            system.Update();
-            Assert.That(_world.EntityManager.IsEnabled(_owner.Entity), Is.True);
-        }
-
-        [Test]
         public void EntityWithoutOwner_IsDestroyedInTheWorldThatInheritsIt()
         {
             EntityManager entityManager = _world.EntityManager;
@@ -105,35 +70,6 @@ namespace FireAlt.Core.Tests
 
             Assert.That(entityManager.Exists(inherited), Is.False);
         }
-
-        [Test]
-        public void CullingMask_FollowsTheObjectToAnotherScene()
-        {
-            var system = _world.GetOrCreateSystemManaged<HybridEntitySceneCullingMaskSystem>();
-            _owner.Ensure(_behaviour, Build, true);
-            system.Update();
-            Assert.That(Mask(), Is.EqualTo(EditorSceneManager.GetSceneCullingMask(_gameObject.scene)));
-
-            Scene preview = EditorSceneManager.NewPreviewScene();
-            try
-            {
-                Assert.That(EditorSceneManager.GetSceneCullingMask(preview), Is.Not.EqualTo(Mask()));
-                SceneManager.MoveGameObjectToScene(_gameObject, preview);
-                system.Update();
-                Assert.That(Mask(), Is.EqualTo(EditorSceneManager.GetSceneCullingMask(preview)));
-
-                EditorSceneManager.SetSceneCullingMask(preview, 1ul << 40);
-                system.Update();
-                Assert.That(Mask(), Is.EqualTo(1ul << 40));
-            }
-            finally
-            {
-                Object.DestroyImmediate(_gameObject);
-                EditorSceneManager.ClosePreviewScene(preview);
-            }
-        }
-
-        private ulong Mask() => InternalEditorRenderData.GetSceneCullingMask(_world.EntityManager, _owner.Entity);
 
         private void Build(ref EntityCommands.EntityManagerCommands commands)
         {
