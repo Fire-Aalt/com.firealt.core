@@ -7,6 +7,42 @@ namespace FireAlt.Core.Tests
 {
     public class CameraSpaceUIDocumentScalerTests
     {
+        [TestCase(2560, 1080)]
+        public void PerspectiveLayoutFitsViewport(int width, int height)
+        {
+            var result = CameraSpaceUIDocumentScaler.CalculateLayout(new Vector2(width, height),
+                new Vector2(1920, 1080), PanelScreenMatchMode.MatchWidthOrHeight, 0.5f,
+                false, 60f, 5f, 0.5f, 100f);
+
+            Assert.That(result.Size.x, Is.GreaterThan(0));
+            Assert.That(result.Size.y * result.Scale / 100f,
+                Is.EqualTo(2f * 0.5f * Mathf.Tan(30f * Mathf.Deg2Rad)).Within(0.0001f));
+        }
+
+        [Test]
+        public void OrthographicLayoutFitsVisiblePlane()
+        {
+            var result = CameraSpaceUIDocumentScaler.CalculateLayout(new Vector2(1920, 1080),
+                new Vector2(1920, 1080), PanelScreenMatchMode.MatchWidthOrHeight, 0.5f,
+                true, 60f, 7f, 0.5f, 100f);
+
+            Assert.That(result.Size, Is.EqualTo(new Vector2(1920, 1080)));
+            Assert.That(result.Size.y * result.Scale / 100f, Is.EqualTo(14f).Within(0.0001f));
+        }
+
+        [Test]
+        public void PlaneDistanceChangesPerspectiveScale()
+        {
+            var near = CameraSpaceUIDocumentScaler.CalculateLayout(new Vector2(1920, 1080),
+                new Vector2(1920, 1080), PanelScreenMatchMode.MatchWidthOrHeight, 0.5f,
+                false, 60f, 5f, 0.5f, 100f);
+            var far = CameraSpaceUIDocumentScaler.CalculateLayout(new Vector2(1920, 1080),
+                new Vector2(1920, 1080), PanelScreenMatchMode.MatchWidthOrHeight, 0.5f,
+                false, 60f, 5f, 1f, 100f);
+
+            Assert.That(far.Scale, Is.EqualTo(near.Scale * 2f).Within(0.0001f));
+        }
+
         [Test]
         public void EnableDisableAndPanelReloadUseCurrentCameraAndPlane()
         {

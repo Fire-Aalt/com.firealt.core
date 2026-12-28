@@ -9,6 +9,47 @@ namespace FireAlt.Core.Tests
     public class SpatialMapTests
     {
         [Test]
+        public void Build_GroupsIndicesByCell_AndRebuildReplacesContents()
+        {
+            var map = new SpatialMap<SpatialPosition2D>(1f);
+            var positions = new NativeList<SpatialPosition2D>(Allocator.Persistent);
+
+            try
+            {
+                positions.Add(new float2(0.5f, 0.5f));
+                positions.Add(new float2(0.9f, 0.1f));
+                positions.Add(new float2(-3f, 7f));
+                map.Build(positions, float2.zero, default).Complete();
+
+                var readOnly = map.AsReadOnly();
+                Assert.That(IndicesAt(readOnly, new float2(0.2f, 0.7f)), Is.EquivalentTo(new[] { 0, 1 }));
+                Assert.That(IndicesAt(readOnly, new float2(-2.5f, 7.5f)), Is.EquivalentTo(new[] { 2 }));
+                Assert.That(IndicesAt(readOnly, new float2(10f, 10f)), Is.Empty);
+
+                positions.Clear();
+                for (var i = 0; i < 200; i++)
+                {
+                    positions.Add(new float2(i + 0.5f, -5f));
+                }
+
+                map.Build(positions, new float2(40f, 0f), default).Complete();
+
+                readOnly = map.AsReadOnly();
+                Assert.That(readOnly.IndexMap.Count(), Is.EqualTo(200));
+                Assert.That(IndicesAt(readOnly, new float2(0.2f, 0.7f)), Is.Empty);
+                for (var i = 0; i < 200; i++)
+                {
+                    Assert.That(IndicesAt(readOnly, new float2(i + 0.25f, -4.5f)), Is.EquivalentTo(new[] { i }));
+                }
+            }
+            finally
+            {
+                positions.Dispose();
+                map.Dispose();
+            }
+        }
+
+        [Test]
         public void ScheduleFindNearestNJob_ReturnsClosestEntitiesWithinRadius()
         {
             var map = new EntitySpatialMap(1f);
@@ -44,6 +85,17 @@ namespace FireAlt.Core.Tests
                 map.Entities.Dispose();
                 map.Dispose();
             }
+        }
+
+        private static List<int> IndicesAt(SpatialMap.ReadOnly map, float2 position)
+        {
+            var indices = new List<int>();
+            foreach (var index in map.IndexMap.GetValuesForKey(map.Hash(map.Quantized(position))))
+            {
+                indices.Add(index);
+            }
+
+            return indices;
         }
     }
 }
